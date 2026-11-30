@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fold It Coffee Club — Staff Members</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; background: #f5f1e9; color: #30251f; font-family: Arial, sans-serif; }
+    main { max-width: 1100px; margin: 20px auto; padding: 26px; background: #fff; border-radius: 18px; box-shadow: 0 8px 30px #30251f12; }
+    .brand { letter-spacing: 5px; font-weight: bold; }
+    h1 { margin-bottom: 8px; }
+    p { color: #6d625b; line-height: 1.5; }
+    input, button { font: inherit; padding: 12px; border-radius: 8px; }
+    input { width: 100%; border: 1px solid #d6cec5; margin: 7px 0; }
+    button { border: 0; background: #30251f; color: white; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .secondary { background: #74665c; }
+    #login-panel { max-width: 420px; }
+    #directory { margin-top: 24px; }
+    #toolbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 18px 0; }
+    #search { max-width: 420px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 850px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid #eee7df; text-align: left; font-size: 14px; }
+    th { background: #f5f1e9; }
+    td.uuid { font-family: monospace; font-size: 12px; }
+    #message { margin-top: 18px; padding: 12px; background: #f5f1e9; border-radius: 8px; overflow-wrap: anywhere; }
+    .hidden { display: none; }
+    .topline { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    @media (max-width: 600px) { body { padding: 10px; } main { padding: 18px; } #toolbar, .topline { align-items: stretch; flex-direction: column; } #search { max-width: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="topline">
+    <div>
+      <div class="brand">F O L D I T</div>
+      <h1>Coffee Club members</h1>
+      <p>Staff-only membership directory</p>
+    </div>
+    <button id="logout-button" class="secondary hidden" type="button">Sign out</button>
+  </div>
+
+  <section id="login-panel">
+    <h2>Staff sign in</h2>
+    <form id="login-form">
+      <label for="email">Staff email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button id="login-button" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="directory" class="hidden">
+    <div id="toolbar">
+      <strong id="count">Loading members…</strong>
+      <input id="search" type="search" placeholder="Search name, email or UUID">
+      <button id="refresh-button" class="secondary" type="button">Refresh list</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Full name</th><th>Email</th><th>Supabase UUID</th>
+          <th>Membership</th><th>Payment</th><th>Expires</th>
+        </tr></thead>
+        <tbody id="members-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div id="message" role="status" aria-live="polite">Please sign in with your authorised staff account.</div>
+</main>
+
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+  const SUPABASE_URL = "https://ussarummnhjahsilugrb.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_yyz0YzcwSw1BYWjnfGsS4A_hj8-Cq-m";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const $ = (id) => document.getElementById(id);
+  let members = [];
+
+  function message(text) { $("message").textContent = text; }
+  function signedIn(value) {
+    $("login-panel").classList.toggle("hidden", value);
+    $("directory").classList.toggle("hidden", !value);
+    $("logout-button").classList.toggle("hidden", !value);
+  }
+  function cell(value, className = "") {
+    const td = document.createElement("td");
+    td.textContent = value == null || value === "" ? "—" : String(value);
+    if (className) td.className = className;
+    return td;
+  }
+  function renderRows() {
+    const q = $("search").value.trim().toLowerCase();
+    const shown = members.filter(m =>
+      [m.full_name, m.email, m.user_id].some(v => String(v || "").toLowerCase().includes(q))
+    );
+    const body = $("members-body");
+    body.replaceChildren();
+    for (const m of shown) {
+      const tr = document.createElement("tr");
+      tr.append(
+        cell(m.full_name),
+        cell(m.email),
+        cell(m.user_id, "uuid"),
+        cell(m.membership_status),
+        cell(m.payment_status),
+        cell(m.membership_expires_at)
+      );
+      body.append(tr);
+    }
+    $("count").textContent = shown.length + " of " + members.length + " members";
+  }
+  async function loadMembers() {
+    message("Checking staff access and loading members…");
+    const { data, error } = await supabase.rpc("staff_list_members");
+    if (error) {
+      members = [];
+      $("members-body").replaceChildren();
+      $("count").textContent = "";
+      signedIn(false);
+      message(error.code === "42501" || /authorised/i.test(error.message)
+        ? "This account is not authorised to view the staff member directory."
+        : "Could not load the member list: " + error.message);
+      return;
+    }
+    members = data || [];
+    signedIn(true);
+    renderRows();
+    message("Member list loaded securely.");
+  }
+
+  $("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("login-button").disabled = true;
+    message("Signing in…");
+    const { error } = await supabase.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("password").value
+    });
+    $("login-button").disabled = false;
+    if (error) { message(error.message); return; }
+    $("password").value = "";
+    await loadMembers();
+  });
+  $("search").addEventListener("input", renderRows);
+  $("refresh-button").addEventListener("click", loadMembers);
+  $("logout-button").addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    members = [];
+    signedIn(false);
+    message("Signed out.");
+  });
+
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) await loadMembers();
+</script>
+</body>
+</html>
