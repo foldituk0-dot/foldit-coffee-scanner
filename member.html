@@ -145,6 +145,7 @@
   <section id="details" hidden>
     <h2>Your Membership</h2>
 
+    <p id="member-name"></p>
     <p id="status"></p>
     <p id="expiry"></p>
 
@@ -337,9 +338,15 @@
         member.membership_expires_at &&
         member.membership_expires_at >= londonToday();
 
+      const memberName =
+        session.user.user_metadata?.full_name?.trim() || "Name not provided";
+
       if (isActive) {
         paymentPanel.hidden = true;
         details.hidden = false;
+
+        document.getElementById("member-name").textContent =
+          "Member name: " + memberName;
 
         status.textContent = "Membership status: Active";
 
