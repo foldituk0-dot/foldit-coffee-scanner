@@ -188,7 +188,7 @@
       "https://pay.gocardless.com/BRT01M8CA196WWX4YZ8C3V0CS7Y89";
 
     const MEMBER_URL =
-      "https://foldituk0-dot.github.io/foldit-coffee-scanner/member.html";
+      "https://foldit.uk/coffee-club";
 
     const supabase = createClient(
       SUPABASE_URL,
@@ -606,7 +606,19 @@
     document.getElementById("payment-signout-button")
       .addEventListener("click", signOut);
 
-    await refreshSession();
+    // New visitors go straight to the main Fold It website.
+    // Existing signed-in members stay here so they can link their device.
+    // Add ?legacy=1 to open this page manually when needed.
+    const legacyMode =
+      new URLSearchParams(window.location.search).get("legacy") === "1";
+    const { data: initialSessionData } =
+      await supabase.auth.getSession();
+
+    if (!initialSessionData.session && !legacyMode) {
+      window.location.replace("https://foldit.uk/coffee-club");
+    } else {
+      await refreshSession();
+    }
 
   </script>
 </body>
