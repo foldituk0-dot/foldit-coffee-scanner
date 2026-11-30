@@ -159,6 +159,11 @@
       Refresh membership
     </button>
 
+    <button id="link-website-button" type="button">
+      Link this phone to the Fold It website
+    </button>
+    <p id="device-link-message" class="small" role="status"></p>
+
     <button id="signout-button" type="button">
       Sign out
     </button>
@@ -203,6 +208,8 @@
 
     let session = null;
     let qrRefreshTimer = null;
+    let pendingDeviceLinkToken =
+      new URLSearchParams(window.location.search).get("device_link");
 
     const DEVICE_STORAGE_KEY = "foldit_device_id";
 
@@ -315,6 +322,32 @@
         return;
       }
 
+      let deviceLinkNotice = "";
+      if (pendingDeviceLinkToken) {
+        const token = pendingDeviceLinkToken;
+        const { data: linkData, error: linkError } =
+          await supabase.functions.invoke("link-member-device", {
+            body: {
+              action: "complete",
+              token,
+              device_id: deviceId
+            },
+            headers: {
+              Authorization: `Bearer ${session.access_token}`
+            }
+          });
+
+        pendingDeviceLinkToken = null;
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete("device_link");
+        window.history.replaceState({}, "", cleanUrl.toString());
+
+        deviceLinkNotice = linkError || !linkData?.success
+          ? (linkData?.error || linkError?.message || "Could not link this phone. Please try again from the other website.")
+          : "This phone is now linked to both Fold It Coffee Club websites.";
+        document.getElementById("device-link-message").textContent = deviceLinkNotice;
+      }
+
       loginPanel.hidden = true;
       signupPanel.hidden = true;
 
@@ -354,6 +387,9 @@
           "Membership expires: " + member.membership_expires_at;
 
         await generateDailyQR();
+        if (deviceLinkNotice) {
+          document.getElementById("device-link-message").textContent = deviceLinkNotice;
+        }
 
       } else {
         if (qrRefreshTimer) {
@@ -508,6 +544,41 @@
 
     document.getElementById("refresh-button")
       .addEventListener("click", refreshSession);
+
+    document.getElementById("link-website-button")
+      .addEventListener("click", async () => {
+        if (!session) {
+          showMessage("Please sign in first.");
+          return;
+        }
+
+        const button = document.getElementById("link-website-button");
+        button.disabled = true;
+        document.getElementById("device-link-message").textContent =
+          "Preparing a secure one-time phone link…";
+
+        const { data, error } = await supabase.functions.invoke(
+          "link-member-device",
+          {
+            body: { action: "create", device_id: deviceId },
+            headers: {
+              Authorization: `Bearer ${session.access_token}`
+            }
+          }
+        );
+
+        button.disabled = false;
+
+        if (error || !data?.success || !data?.token) {
+          document.getElementById("device-link-message").textContent =
+            data?.error || error?.message || "Could not create a phone link.";
+          return;
+        }
+
+        window.location.href =
+          "https://foldit.uk/coffee-club?device_link=" +
+          encodeURIComponent(data.token);
+      });
 
     // SIGN OUT
     async function signOut() {
