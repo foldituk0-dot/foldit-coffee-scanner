@@ -150,8 +150,10 @@
         return;
       }
 
-      const alerts = data || [];
-      const openCount = alerts.filter(a => a.status === "open").length;
+      // Only show unresolved alerts. Reviewed alerts stay saved in the database
+      // but are removed from the staff screen, including after refresh.
+      const alerts = (data || []).filter(a => a.status === "open");
+      const openCount = alerts.length;
       status.textContent = openCount
         ? openCount + " unresolved ID SHARED / NEW DEVICE DETECTED alert(s)."
         : "No unresolved device-sharing alerts.";
