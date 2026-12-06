@@ -303,7 +303,18 @@
               );
 
               if (error) {
-                showMessage("Could not verify coffee. Please check your connection and try again.");
+                // A rejected redemption is returned as HTTP 409 by the Edge Function.
+                // Read its response body so staff see the actual reason, not a connection error.
+                let failure = null;
+                try {
+                  failure = await error.context?.json();
+                } catch (_) {}
+
+                const reason = failure?.message || failure?.error || "";
+                const alreadyRedeemed = /already (used|claimed|redeemed)/i.test(reason);
+                showMessage(alreadyRedeemed
+                  ? "✕ Coffee already redeemed"
+                  : "✕ " + (reason || "Could not verify coffee. Please check your connection and try again."));
                 return;
               }
 
