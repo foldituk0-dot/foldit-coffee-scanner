@@ -178,6 +178,13 @@
 
         card.append(heading, member, details);
 
+        const incident = document.createElement("div");
+        incident.className = "alert-meta";
+        incident.textContent =
+          "QR access was blocked: the phone used at sign-in did not match the member's registered device. " +
+          "The member was shown the device warning and told to use their original phone or contact FOLD-IT if it has been replaced.";
+        card.append(incident);
+
         if (alert.staff_note) {
           const note = document.createElement("div");
           note.className = "alert-meta";
@@ -338,6 +345,12 @@
       showMessage("You are signed in. Start the scanner when ready.");
       await loadDeviceAlerts();
     }
+
+    // Keep staff informed of device mismatches that occur after they sign in.
+    window.setInterval(async () => {
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      if (currentSession) await loadDeviceAlerts();
+    }, 30000);
   </script>
 </body>
 </html> 
