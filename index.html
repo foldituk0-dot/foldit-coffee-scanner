@@ -60,6 +60,13 @@
     }
     .hidden { display: none; }
     footer { margin-top: 24px; font-size: 12px; text-align: center; }
+    #device-alerts { margin-top: 22px; padding: 14px; border: 1px solid #e5b7a9; border-radius: 10px; background: #fff8f5; }
+    #device-alerts h2 { margin: 0 0 8px; font-size: 18px; }
+    .alert-card { margin-top: 10px; padding: 12px; border-radius: 8px; background: white; border: 1px solid #eadbd5; text-align: left; }
+    .alert-open { color: #a32316; font-weight: bold; }
+    .alert-reviewed { color: #74665c; font-weight: bold; }
+    .alert-meta { margin: 6px 0; font-size: 13px; color: #6d625b; }
+    .alert-card button { width: auto; padding: 8px 12px; margin-top: 6px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -85,6 +92,14 @@
       <div id="scanner" class="hidden"></div>
       <button id="stop-button" class="secondary hidden">Stop scanner</button>
       <button id="logout-button" class="secondary">Sign out</button>
+
+      <section id="device-alerts" aria-live="polite">
+        <h2>Device sharing alerts</h2>
+        <p id="alerts-status">Checking for ID sharing alerts…</p>
+        <div id="alerts-list"></div>
+        <button id="refresh-alerts" class="secondary" type="button">Refresh alerts</button>
+        <p><a href="./staff-members.html">Open staff member directory</a></p>
+      </section>
     </section>
 
     <div id="message" role="status" aria-live="polite">
@@ -121,6 +136,80 @@
       $("staff-area").classList.toggle("hidden", !signedIn);
     }
 
+    async function loadDeviceAlerts() {
+      const status = $("alerts-status");
+      const list = $("alerts-list");
+      status.textContent = "Checking for device alerts…";
+      list.replaceChildren();
+
+      const { data, error } = await supabase.rpc("staff_list_device_alerts");
+      if (error) {
+        status.textContent = error.code === "42501"
+          ? "Staff authorisation is required to view device alerts."
+          : "Could not load device alerts. Please refresh.";
+        return;
+      }
+
+      const alerts = data || [];
+      const openCount = alerts.filter(a => a.status === "open").length;
+      status.textContent = openCount
+        ? openCount + " unresolved ID SHARED / NEW DEVICE DETECTED alert(s)."
+        : "No unresolved device-sharing alerts.";
+
+      for (const alert of alerts) {
+        const card = document.createElement("div");
+        card.className = "alert-card";
+
+        const heading = document.createElement("div");
+        heading.className = alert.status === "open" ? "alert-open" : "alert-reviewed";
+        heading.textContent = alert.status === "open"
+          ? "⚠ ID SHARED — NEW DEVICE DETECTED"
+          : "Device alert — " + alert.status.toUpperCase();
+
+        const member = document.createElement("div");
+        member.textContent = alert.member_name + " · " + (alert.member_email || "No email");
+
+        const details = document.createElement("div");
+        details.className = "alert-meta";
+        details.textContent =
+          new Date(alert.detected_at).toLocaleString() +
+          " · registered device …" + (alert.registered_device_hint || "unknown") +
+          " · attempted device …" + alert.attempted_device_hint;
+
+        card.append(heading, member, details);
+
+        if (alert.staff_note) {
+          const note = document.createElement("div");
+          note.className = "alert-meta";
+          note.textContent = "Staff note: " + alert.staff_note;
+          card.append(note);
+        }
+
+        if (alert.status === "open") {
+          const reviewed = document.createElement("button");
+          reviewed.type = "button";
+          reviewed.textContent = "Mark reviewed";
+          reviewed.addEventListener("click", async () => {
+            reviewed.disabled = true;
+            const { error: updateError } = await supabase.rpc("staff_update_device_alert", {
+              p_alert_id: alert.alert_id,
+              p_status: "reviewed",
+              p_staff_note: null
+            });
+            if (updateError) {
+              status.textContent = "Could not update alert: " + updateError.message;
+              reviewed.disabled = false;
+              return;
+            }
+            await loadDeviceAlerts();
+          });
+          card.append(reviewed);
+        }
+
+        list.append(card);
+      }
+    }
+
     async function stopScanner() {
       if (scanner) {
         try {
@@ -149,6 +238,7 @@
         showSignedIn(true);
         $("password").value = "";
         showMessage("Signed in. Start the scanner when ready.");
+        await loadDeviceAlerts();
       } catch (error) {
         showMessage(error.message || "Sign-in failed.");
       } finally {
@@ -228,6 +318,8 @@
       }
     });
 
+    $("refresh-alerts").addEventListener("click", loadDeviceAlerts);
+
     $("stop-button").addEventListener("click", async () => {
       await stopScanner();
       showMessage("Scanner stopped.");
@@ -242,7 +334,10 @@
 
     const { data: { session } } = await supabase.auth.getSession();
     showSignedIn(!!session);
-    if (session) showMessage("You are signed in. Start the scanner when ready.");
+    if (session) {
+      showMessage("You are signed in. Start the scanner when ready.");
+      await loadDeviceAlerts();
+    }
   </script>
 </body>
 </html> 
